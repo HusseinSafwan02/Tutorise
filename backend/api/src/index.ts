@@ -1,8 +1,12 @@
 import Fastify from 'fastify'
+import { authRoutes } from './routes/auth.js';
+
 
 const fastify = Fastify({
   logger: true
 })
+
+fastify.register(authRoutes);
 
 fastify.get('/', function (request, reply) {
   reply.send({ hello: 'world' })
