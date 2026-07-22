@@ -1,9 +1,14 @@
 import Fastify from 'fastify'
+import cors from '@fastify/cors'
 import { authRoutes } from './routes/auth.js';
 
 
 const fastify = Fastify({
   logger: true
+})
+
+fastify.register(cors, {
+  origin: process.env.CORS_ORIGIN || true,
 })
 
 fastify.register(authRoutes);
