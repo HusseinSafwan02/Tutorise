@@ -3,6 +3,7 @@ import {
   uuid,
   text,
   timestamp,
+  jsonb,
   pgEnum,
   unique,
   type AnyPgColumn,
@@ -59,3 +60,49 @@ export const invites = pgTable('invites', {
   usedAt: timestamp('used_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// A worksheet a tutor uploads for one or more of their tutees to complete.
+export const assignments = pgTable('assignments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tutorId: uuid('tutor_id').notNull().references(() => users.id),
+  tenantId: uuid('tenant_id').references(() => tenants.id),
+  title: text('title').notNull(),
+  instructions: text('instructions'),
+  questionFileKey: text('question_file_key').notNull(),
+  questionFileName: text('question_file_name').notNull(),
+  dueAt: timestamp('due_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// Which tutees a given assignment is for (tutor picks specific tutees).
+export const assignmentTargets = pgTable(
+  'assignment_targets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    assignmentId: uuid('assignment_id').notNull().references(() => assignments.id),
+    tuteeId: uuid('tutee_id').notNull().references(() => users.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [unique('assignment_targets_unique').on(t.assignmentId, t.tuteeId)],
+);
+
+// A tutee's completed upload for an assignment (one submission per tutee).
+// grade/feedback/marked* are set when the tutor marks it; annotations holds
+// the Phase 2 editable overlay.
+export const submissions = pgTable(
+  'submissions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    assignmentId: uuid('assignment_id').notNull().references(() => assignments.id),
+    tuteeId: uuid('tutee_id').notNull().references(() => users.id),
+    fileKey: text('file_key').notNull(),
+    fileName: text('file_name').notNull(),
+    submittedAt: timestamp('submitted_at').defaultNow().notNull(),
+    grade: text('grade'),
+    feedback: text('feedback'),
+    markedAt: timestamp('marked_at'),
+    markedBy: uuid('marked_by').references(() => users.id),
+    annotations: jsonb('annotations'),
+  },
+  (t) => [unique('submissions_assignment_tutee_unique').on(t.assignmentId, t.tuteeId)],
+);

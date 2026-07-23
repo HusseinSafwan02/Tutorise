@@ -33,6 +33,65 @@ function authHeaders(token: string) {
   return { 'content-type': 'application/json', authorization: `Bearer ${token}` };
 }
 
+/** POST a multipart/form-data body (file uploads). No content-type header — the browser sets the boundary. */
+async function upload<T>(path: string, token: string, form: FormData): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((data as { error?: string }).error ?? 'Something went wrong');
+  }
+  return data as T;
+}
+
+export type SubmissionStatus = 'assigned' | 'submitted' | 'marked';
+export type TuteeRef = { id: string; email: string };
+
+export type TutorAssignment = {
+  id: string;
+  title: string;
+  dueAt: string | null;
+  createdAt: string;
+  targetCount: number;
+  submittedCount: number;
+  markedCount: number;
+};
+
+export type TuteeAssignment = {
+  id: string;
+  title: string;
+  instructions: string | null;
+  dueAt: string | null;
+  createdAt: string;
+  status: SubmissionStatus;
+  submissionId: string | null;
+  grade: string | null;
+  feedback: string | null;
+};
+
+export type AssignmentTargetStatus = {
+  tuteeId: string;
+  email: string;
+  status: SubmissionStatus;
+  submissionId: string | null;
+  submittedAt: string | null;
+  grade: string | null;
+};
+
+export type TutorAssignmentDetail = {
+  id: string;
+  title: string;
+  instructions: string | null;
+  dueAt: string | null;
+  createdAt: string;
+  targets: AssignmentTargetStatus[];
+};
+
+export type SignedFile = { url: string; filename: string };
+
 export const api = {
   // Organisation signup: creates the org and its admin owner.
   signupOrganisation: (orgName: string, email: string, password: string) =>
@@ -75,4 +134,71 @@ export const api = {
       method: 'GET',
       headers: authHeaders(token),
     }),
+
+  // Tutor: the tutees enrolled with them (for targeting assignments).
+  getTutees: (token: string) =>
+    request<TuteeRef[]>('/tutees', { method: 'GET', headers: authHeaders(token) }),
+
+  // Assignments list — the server returns the tutor or tutee shape by role.
+  getTutorAssignments: (token: string) =>
+    request<TutorAssignment[]>('/assignments', { method: 'GET', headers: authHeaders(token) }),
+  getTuteeAssignments: (token: string) =>
+    request<TuteeAssignment[]>('/assignments', { method: 'GET', headers: authHeaders(token) }),
+
+  getAssignmentDetail: (token: string, id: string) =>
+    request<TutorAssignmentDetail>(`/assignments/${id}`, {
+      method: 'GET',
+      headers: authHeaders(token),
+    }),
+
+  getQuestionFile: (token: string, id: string) =>
+    request<SignedFile>(`/assignments/${id}/question`, {
+      method: 'GET',
+      headers: authHeaders(token),
+    }),
+
+  getSubmissionFile: (token: string, submissionId: string) =>
+    request<SignedFile>(`/submissions/${submissionId}/file`, {
+      method: 'GET',
+      headers: authHeaders(token),
+    }),
+
+  createAssignment: (
+    token: string,
+    input: { title: string; instructions?: string; dueAt?: string; tuteeIds: string[] },
+    file: File,
+  ) => {
+    const form = new FormData();
+    form.append('title', input.title);
+    if (input.instructions) form.append('instructions', input.instructions);
+    if (input.dueAt) form.append('dueAt', input.dueAt);
+    form.append('tuteeIds', JSON.stringify(input.tuteeIds));
+    form.append('file', file);
+    return upload<{ id: string; title: string; tuteeCount: number }>('/assignments', token, form);
+  },
+
+  submitAssignment: (token: string, assignmentId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return upload<{ id: string; submittedAt: string }>(
+      `/assignments/${assignmentId}/submit`,
+      token,
+      form,
+    );
+  },
+
+  markSubmission: (token: string, submissionId: string, grade: string, feedback?: string) =>
+    request<{ id: string; grade: string; feedback: string | null; markedAt: string }>(
+      `/submissions/${submissionId}/mark`,
+      {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({ grade, ...(feedback ? { feedback } : {}) }),
+      },
+    ),
 };
+
+/** Open a signed file URL in a new tab (browser downloads/opens the PDF). */
+export function openFile(signed: SignedFile) {
+  window.open(signed.url, '_blank', 'noopener');
+}

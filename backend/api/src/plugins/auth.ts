@@ -42,3 +42,17 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
     return reply.status(403).send({ error: 'Organisation admin access required' });
   }
 }
+
+/** preHandler: require the authenticated user to be a tutor. Runs after requireAuth. */
+export async function requireTutor(request: FastifyRequest, reply: FastifyReply) {
+  if (request.user?.role !== 'tutor') {
+    return reply.status(403).send({ error: 'Tutor access required' });
+  }
+}
+
+/** preHandler: require the authenticated user to be a tutee. Runs after requireAuth. */
+export async function requireTutee(request: FastifyRequest, reply: FastifyReply) {
+  if (request.user?.role !== 'tutee') {
+    return reply.status(403).send({ error: 'Tutee access required' });
+  }
+}

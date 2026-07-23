@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, type InviteRole, type Member, type Role } from '../lib/api';
 import { ToggleButton } from '../components/ToggleButton';
+import { TutorAssignments } from '../features/assignments/TutorAssignments';
+import { TuteeAssignments } from '../features/assignments/TuteeAssignments';
 
 export function Dashboard({
   token,
@@ -12,17 +14,26 @@ export function Dashboard({
   onLogout: () => void;
 }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
-        <h1 className="text-2xl font-semibold text-slate-900 text-center">
-          You're in 🎉
-        </h1>
-        <p className="text-sm text-slate-500 mt-2 text-center">
-          Signed in as{' '}
-          <span className="font-medium text-slate-700 capitalize">{role}</span>.
-        </p>
+    <div className="min-h-screen bg-slate-50">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
+          <span className="font-semibold text-slate-900">Tutorise</span>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-slate-500">
+              Signed in as{' '}
+              <span className="capitalize font-medium text-slate-700">{role}</span>
+            </span>
+            <button
+              onClick={onLogout}
+              className="text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline"
+            >
+              Log out
+            </button>
+          </div>
+        </div>
+      </header>
 
-        {/* Admins manage the org: see members and invite tutors or tutees. */}
+      <main className="max-w-2xl mx-auto px-4 py-6">
         {role === 'admin' && (
           <>
             <MembersList token={token} />
@@ -30,16 +41,15 @@ export function Dashboard({
           </>
         )}
 
-        {/* Tutors can invite tutees to enroll with them. */}
-        {role === 'tutor' && <InvitePanel token={token} roles={['tutee']} />}
+        {role === 'tutor' && (
+          <>
+            <TutorAssignments token={token} />
+            <InvitePanel token={token} roles={['tutee']} />
+          </>
+        )}
 
-        <button
-          onClick={onLogout}
-          className="mt-6 w-full bg-slate-900 text-white rounded-lg py-2.5 font-medium hover:bg-slate-800 transition"
-        >
-          Log out
-        </button>
-      </div>
+        {role === 'tutee' && <TuteeAssignments token={token} />}
+      </main>
     </div>
   );
 }
@@ -53,20 +63,20 @@ function MembersList({ token }: { token: string }) {
     api
       .getMembers(token)
       .then((m) => active && setMembers(m))
-      .catch((err) => active && setError(err instanceof Error ? err.message : 'Failed to load members'));
+      .catch(
+        (err) => active && setError(err instanceof Error ? err.message : 'Failed to load members'),
+      );
     return () => {
       active = false;
     };
   }, [token]);
 
   return (
-    <div className="mt-6 rounded-xl border border-slate-200 p-4 text-left">
-      <h2 className="text-sm font-semibold text-slate-900">Organisation members</h2>
+    <div className="rounded-xl border border-slate-200 bg-white p-5 text-left">
+      <h2 className="text-base font-semibold text-slate-900">Organisation members</h2>
 
-      {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
-      {!members && !error && (
-        <p className="mt-2 text-xs text-slate-500">Loading…</p>
-      )}
+      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      {!members && !error && <p className="mt-2 text-sm text-slate-500">Loading…</p>}
 
       {members && (
         <ul className="mt-3 space-y-2">
@@ -112,8 +122,8 @@ function InvitePanel({ token, roles }: { token: string; roles: InviteRole[] }) {
   }
 
   return (
-    <div className="mt-4 rounded-xl border border-slate-200 p-4 text-left">
-      <h2 className="text-sm font-semibold text-slate-900">Invite someone</h2>
+    <div className="mt-6 rounded-xl border border-slate-200 bg-white p-5 text-left">
+      <h2 className="text-base font-semibold text-slate-900">Invite someone</h2>
       <p className="text-xs text-slate-500 mt-1">
         Generate a one-time code and share it. They sign up with it.
       </p>
@@ -121,11 +131,7 @@ function InvitePanel({ token, roles }: { token: string; roles: InviteRole[] }) {
       {roles.length > 1 && (
         <div className="mt-3 grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
           {roles.map((r) => (
-            <ToggleButton
-              key={r}
-              active={grantsRole === r}
-              onClick={() => setGrantsRole(r)}
-            >
+            <ToggleButton key={r} active={grantsRole === r} onClick={() => setGrantsRole(r)}>
               <span className="capitalize">{r}</span>
             </ToggleButton>
           ))}
