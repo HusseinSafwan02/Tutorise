@@ -4,15 +4,21 @@ import { Field, inputClass } from '../../components/Field';
 import { ToggleButton } from '../../components/ToggleButton';
 
 type Mode = 'login' | 'signup';
-type SignupKind = 'create' | 'join';
+type SignupKind = 'organisation' | 'tutor' | 'tutee';
+
+const KIND_LABEL: Record<SignupKind, string> = {
+  organisation: 'Organisation',
+  tutor: 'Tutor',
+  tutee: 'Tutee',
+};
 
 export function AuthCard({ onLogin }: { onLogin: (token: string) => void }) {
   const [mode, setMode] = useState<Mode>('login');
-  const [kind, setKind] = useState<SignupKind>('create');
+  const [kind, setKind] = useState<SignupKind>('tutor');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [tenantName, setTenantName] = useState('');
+  const [orgName, setOrgName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
 
   const [error, setError] = useState<string | null>(null);
@@ -27,11 +33,13 @@ export function AuthCard({ onLogin }: { onLogin: (token: string) => void }) {
         const { token } = await api.login(email, password);
         onLogin(token);
       } else {
-        if (kind === 'create') {
-          await api.signupCreate(tenantName, email, password);
+        const code = inviteCode.trim() || undefined;
+        if (kind === 'organisation') {
+          await api.signupOrganisation(orgName, email, password);
+        } else if (kind === 'tutor') {
+          await api.signupTutor(email, password, code);
         } else {
-          if (!inviteCode.trim()) throw new Error('Please enter an invite code');
-          await api.signupJoin(inviteCode.trim(), email, password);
+          await api.signupTutee(email, password, code);
         }
         // Sign up succeeds, then log the user in for a token.
         const { token } = await api.login(email, password);
@@ -53,47 +61,39 @@ export function AuthCard({ onLogin }: { onLogin: (token: string) => void }) {
         <p className="text-sm text-slate-500 text-center mt-1">
           {mode === 'login'
             ? 'Log in to your tutoring workspace'
-            : 'Start or join a tutoring organization'}
+            : 'Sign up as an organisation, tutor, or tutee'}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           {mode === 'signup' && (
-            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
-              <ToggleButton
-                active={kind === 'create'}
-                onClick={() => setKind('create')}
-              >
-                Create org
-              </ToggleButton>
-              <ToggleButton
-                active={kind === 'join'}
-                onClick={() => setKind('join')}
-              >
-                Join org
-              </ToggleButton>
+            <div className="grid grid-cols-3 gap-2 p-1 bg-slate-100 rounded-lg">
+              {(Object.keys(KIND_LABEL) as SignupKind[]).map((k) => (
+                <ToggleButton key={k} active={kind === k} onClick={() => setKind(k)}>
+                  {KIND_LABEL[k]}
+                </ToggleButton>
+              ))}
             </div>
           )}
 
-          {mode === 'signup' && kind === 'create' && (
-            <Field label="Organization name">
+          {mode === 'signup' && kind === 'organisation' && (
+            <Field label="Organisation name">
               <input
                 className={inputClass}
-                value={tenantName}
-                onChange={(e) => setTenantName(e.target.value)}
+                value={orgName}
+                onChange={(e) => setOrgName(e.target.value)}
                 placeholder="Acme Tutoring"
                 required
               />
             </Field>
           )}
 
-          {mode === 'signup' && kind === 'join' && (
-            <Field label="Invite code">
+          {mode === 'signup' && (kind === 'tutor' || kind === 'tutee') && (
+            <Field label="Invite code (optional)">
               <input
                 className={inputClass}
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
-                placeholder="Paste your invite code"
-                required
+                placeholder="Have a code? Paste it to join an org/tutor"
               />
             </Field>
           )}

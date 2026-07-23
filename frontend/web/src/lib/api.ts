@@ -1,6 +1,21 @@
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
 
-export type Role = 'owner' | 'member';
+export type Role = 'admin' | 'tutor' | 'tutee';
+export type InviteRole = 'tutor' | 'tutee';
+
+export type PublicUser = {
+  id: string;
+  email: string;
+  role: Role;
+  tenantId: string | null;
+};
+
+export type Member = {
+  id: string;
+  email: string;
+  role: Role;
+  createdAt: string;
+};
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
@@ -14,17 +29,30 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return data as T;
 }
 
+function authHeaders(token: string) {
+  return { 'content-type': 'application/json', authorization: `Bearer ${token}` };
+}
+
 export const api = {
-  signupCreate: (tenantName: string, email: string, password: string) =>
-    request<{ id: string; email: string; role: Role }>('/auth/signup', {
+  // Organisation signup: creates the org and its admin owner.
+  signupOrganisation: (orgName: string, email: string, password: string) =>
+    request<PublicUser>('/auth/signup/organisation', {
       method: 'POST',
-      body: JSON.stringify({ mode: 'create', tenantName, email, password }),
+      body: JSON.stringify({ orgName, email, password }),
     }),
 
-  signupJoin: (code: string, email: string, password: string) =>
-    request<{ id: string; email: string; role: Role }>('/auth/signup', {
+  // Tutor signup: independent when inviteCode is omitted, otherwise joins the org.
+  signupTutor: (email: string, password: string, inviteCode?: string) =>
+    request<PublicUser>('/auth/signup/tutor', {
       method: 'POST',
-      body: JSON.stringify({ mode: 'join', code, email, password }),
+      body: JSON.stringify({ email, password, ...(inviteCode ? { inviteCode } : {}) }),
+    }),
+
+  // Tutee signup: independent, or via a tutor/org invite code.
+  signupTutee: (email: string, password: string, inviteCode?: string) =>
+    request<PublicUser>('/auth/signup/tutee', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, ...(inviteCode ? { inviteCode } : {}) }),
     }),
 
   login: (email: string, password: string) =>
@@ -33,13 +61,18 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
 
-  createInvite: (token: string, expiresInDays?: number) =>
+  // Create an invite. Admins may grant 'tutor' or 'tutee'; tutors only 'tutee'.
+  createInvite: (token: string, grantsRole: InviteRole, expiresInDays?: number) =>
     request<{ code: string; expiresAt: string | null }>('/invites', {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(expiresInDays ? { expiresInDays } : {}),
+      headers: authHeaders(token),
+      body: JSON.stringify({ grantsRole, ...(expiresInDays ? { expiresInDays } : {}) }),
+    }),
+
+  // Admin-only: list members of the caller's own organisation.
+  getMembers: (token: string) =>
+    request<Member[]>('/members', {
+      method: 'GET',
+      headers: authHeaders(token),
     }),
 };

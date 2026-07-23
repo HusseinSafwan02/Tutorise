@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { Role } from '../../lib/api';
 
-type TokenPayload = { userId: string; tenantId: string; role: Role };
+type TokenPayload = { userId: string; tenantId: string | null; role: Role };
 
 /** Decode the JWT payload without verifying (server verifies on every request). */
 function decodeToken(token: string): TokenPayload | null {
