@@ -1,79 +1,132 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-import { and, eq, isNull } from 'drizzle-orm';
-import { db } from '../../db/index.js';
-import { tenants, users, invites } from '../../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { db, type Tx } from '../../db/index.js';
+import { tenants, users, enrollments } from '../../db/schema.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../lib/errors.js';
-import type { SignupBody, LoginBody, PublicUser } from './auth.schema.js';
+import { claimInvite } from '../invites/invites.service.js';
+import type {
+  OrgSignupBody,
+  TutorSignupBody,
+  TuteeSignupBody,
+  LoginBody,
+  PublicUser,
+} from './auth.schema.js';
 
-/** Create a new account, either as a new organization's owner or as a member joining via invite. */
-export async function signup(body: SignupBody): Promise<PublicUser> {
-  const { email, password } = body;
-
-  // Reject duplicate emails up front for a clean message.
-  const [existing] = await db
+/** Reject a duplicate email up front for a clean message (also guarded by a unique constraint). */
+async function assertEmailAvailable(tx: Tx, email: string) {
+  const [existing] = await tx
     .select({ id: users.id })
     .from(users)
     .where(eq(users.email, email));
   if (existing) {
     throw new AppError(409, 'Email is already registered');
   }
+}
 
-  const passwordHash = await bcrypt.hash(password, 10);
+function toPublicUser(user: {
+  id: string;
+  email: string;
+  role: 'admin' | 'tutor' | 'tutee';
+  tenantId: string | null;
+}): PublicUser {
+  return { id: user.id, email: user.email, role: user.role, tenantId: user.tenantId };
+}
 
-  // mode "create": new organization + its single owner, atomically.
-  if (body.mode === 'create') {
-    const user = await db.transaction(async (tx) => {
-      const [tenant] = await tx
-        .insert(tenants)
-        .values({ name: body.tenantName })
-        .returning();
-      if (!tenant) throw new Error('Failed to create organization');
-      const [created] = await tx
-        .insert(users)
-        .values({ tenantId: tenant.id, email, passwordHash, role: 'owner' })
-        .returning();
-      if (!created) throw new Error('Failed to create user');
-      return created;
-    });
-    return { id: user.id, email: user.email, role: user.role };
-  }
-
-  // mode "join": consume a valid invite and create a member.
-  const [invite] = await db
-    .select()
-    .from(invites)
-    .where(eq(invites.code, body.code));
-  if (!invite) {
-    throw new AppError(404, 'Invalid invite code');
-  }
-  if (invite.usedAt) {
-    throw new AppError(409, 'Invite code has already been used');
-  }
-  if (invite.expiresAt && invite.expiresAt < new Date()) {
-    throw new AppError(410, 'Invite code has expired');
-  }
+/** Organisation signup: create the org and its admin owner atomically. */
+export async function signupOrganisation(body: OrgSignupBody): Promise<PublicUser> {
+  const passwordHash = await bcrypt.hash(body.password, 10);
 
   const user = await db.transaction(async (tx) => {
-    // Atomically claim the invite; empty result means it was just used.
-    const claimed = await tx
-      .update(invites)
-      .set({ usedAt: new Date() })
-      .where(and(eq(invites.id, invite.id), isNull(invites.usedAt)))
-      .returning({ id: invites.id });
-    if (claimed.length === 0) {
-      throw new AppError(409, 'Invite code has already been used');
+    await assertEmailAvailable(tx, body.email);
+
+    const [tenant] = await tx.insert(tenants).values({ name: body.orgName }).returning();
+    if (!tenant) throw new Error('Failed to create organisation');
+
+    const [admin] = await tx
+      .insert(users)
+      .values({ tenantId: tenant.id, email: body.email, passwordHash, role: 'admin' })
+      .returning();
+    if (!admin) throw new Error('Failed to create admin');
+
+    // Circular reference: the tenant owns the admin who owns the tenant.
+    await tx.update(tenants).set({ ownerId: admin.id }).where(eq(tenants.id, tenant.id));
+
+    return admin;
+  });
+
+  return toPublicUser(user);
+}
+
+/** Tutor signup: independent (no org) or joining an org via an invite code. */
+export async function signupTutor(body: TutorSignupBody): Promise<PublicUser> {
+  const passwordHash = await bcrypt.hash(body.password, 10);
+
+  const user = await db.transaction(async (tx) => {
+    await assertEmailAvailable(tx, body.email);
+
+    let tenantId: string | null = null;
+    if (body.inviteCode) {
+      const invite = await claimInvite(tx, body.inviteCode, 'tutor');
+      tenantId = invite.tenantId;
     }
+
     const [created] = await tx
       .insert(users)
-      .values({ tenantId: invite.tenantId, email, passwordHash, role: 'member' })
+      .values({ tenantId, email: body.email, passwordHash, role: 'tutor' })
       .returning();
-    if (!created) throw new Error('Failed to create user');
+    if (!created) throw new Error('Failed to create tutor');
     return created;
   });
 
-  return { id: user.id, email: user.email, role: user.role };
+  return toPublicUser(user);
+}
+
+/**
+ * Tutee signup: independent, or joining via an invite code. If the code was
+ * created by a tutor, the tutee is auto-enrolled with that tutor. If it was
+ * created by an org admin, the tutee simply joins that organisation.
+ */
+export async function signupTutee(body: TuteeSignupBody): Promise<PublicUser> {
+  const passwordHash = await bcrypt.hash(body.password, 10);
+
+  const user = await db.transaction(async (tx) => {
+    await assertEmailAvailable(tx, body.email);
+
+    let tenantId: string | null = null;
+    let enrollWithTutorId: string | null = null;
+
+    if (body.inviteCode) {
+      const invite = await claimInvite(tx, body.inviteCode, 'tutee');
+      tenantId = invite.tenantId;
+
+      // Enroll with the inviter only if they are a tutor (admins just add to the org).
+      const [inviter] = await tx
+        .select({ role: users.role })
+        .from(users)
+        .where(eq(users.id, invite.createdBy));
+      if (inviter?.role === 'tutor') {
+        enrollWithTutorId = invite.createdBy;
+      }
+    }
+
+    const [created] = await tx
+      .insert(users)
+      .values({ tenantId, email: body.email, passwordHash, role: 'tutee' })
+      .returning();
+    if (!created) throw new Error('Failed to create tutee');
+
+    if (enrollWithTutorId) {
+      await tx
+        .insert(enrollments)
+        .values({ tuteeId: created.id, tutorId: enrollWithTutorId });
+    }
+
+    return created;
+  });
+
+  return toPublicUser(user);
 }
 
 /** Verify credentials and issue a signed JWT. */

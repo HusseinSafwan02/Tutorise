@@ -5,6 +5,7 @@ import { env } from './config/env.js';
 import { AppError } from './lib/errors.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { inviteRoutes } from './modules/invites/invites.routes.js';
+import { memberRoutes } from './modules/members/members.routes.js';
 
 /** Build and configure the Fastify instance without starting it (used by index.ts and tests). */
 export function buildApp() {
@@ -29,6 +30,7 @@ export function buildApp() {
 
   app.register(authRoutes);
   app.register(inviteRoutes);
+  app.register(memberRoutes);
 
   app.get('/', (_request, reply) => {
     reply.send({ hello: 'world' });

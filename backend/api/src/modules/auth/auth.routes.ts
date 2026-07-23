@@ -1,25 +1,42 @@
 import type { FastifyInstance } from 'fastify';
-import type { SignupBody, LoginBody } from './auth.schema.js';
+import type {
+  OrgSignupBody,
+  TutorSignupBody,
+  TuteeSignupBody,
+  LoginBody,
+} from './auth.schema.js';
 import * as authService from './auth.service.js';
 
 export async function authRoutes(app: FastifyInstance) {
-  app.post('/auth/signup', async (request, reply) => {
-    const body = request.body as SignupBody;
+  // Organisation signup: org details + an admin owner email.
+  app.post('/auth/signup/organisation', async (request, reply) => {
+    const body = request.body as OrgSignupBody;
+    if (!body?.orgName || !body?.email || !body?.password) {
+      return reply
+        .status(400)
+        .send({ error: 'Organisation name, email and password are required' });
+    }
+    const user = await authService.signupOrganisation(body);
+    return reply.send(user);
+  });
 
+  // Tutor signup: independent, or joining an org via inviteCode.
+  app.post('/auth/signup/tutor', async (request, reply) => {
+    const body = request.body as TutorSignupBody;
     if (!body?.email || !body?.password) {
       return reply.status(400).send({ error: 'Email and password are required' });
     }
-    if (body.mode === 'create' && !body.tenantName) {
-      return reply.status(400).send({ error: 'Organization name is required' });
-    }
-    if (body.mode === 'join' && !body.code) {
-      return reply.status(400).send({ error: 'Invite code is required' });
-    }
-    if (body.mode !== 'create' && body.mode !== 'join') {
-      return reply.status(400).send({ error: 'Invalid signup mode' });
-    }
+    const user = await authService.signupTutor(body);
+    return reply.send(user);
+  });
 
-    const user = await authService.signup(body);
+  // Tutee signup: independent, or via a tutor/org inviteCode.
+  app.post('/auth/signup/tutee', async (request, reply) => {
+    const body = request.body as TuteeSignupBody;
+    if (!body?.email || !body?.password) {
+      return reply.status(400).send({ error: 'Email and password are required' });
+    }
+    const user = await authService.signupTutee(body);
     return reply.send(user);
   });
 

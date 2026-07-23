@@ -4,8 +4,8 @@ import { env } from '../config/env.js';
 
 export type AuthUser = {
   userId: string;
-  tenantId: string;
-  role: 'owner' | 'member';
+  tenantId: string | null;
+  role: 'admin' | 'tutor' | 'tutee';
 };
 
 // Make the authenticated user available on the request.
@@ -33,9 +33,12 @@ export async function requireAuth(request: FastifyRequest, reply: FastifyReply) 
   }
 }
 
-/** preHandler: require the authenticated user to be an org owner. Runs after requireAuth. */
-export async function requireOwner(request: FastifyRequest, reply: FastifyReply) {
-  if (request.user?.role !== 'owner') {
-    return reply.status(403).send({ error: 'Owner access required' });
+/**
+ * preHandler: require the authenticated user to be an organisation admin
+ * (the owner/manager of an org). Runs after requireAuth.
+ */
+export async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
+  if (request.user?.role !== 'admin' || !request.user.tenantId) {
+    return reply.status(403).send({ error: 'Organisation admin access required' });
   }
 }
