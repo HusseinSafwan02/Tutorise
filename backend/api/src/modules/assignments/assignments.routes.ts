@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { requireAuth, requireTutor } from '../../plugins/auth.js';
+import { requireAuth, requireTutor, requireTutee } from '../../plugins/auth.js';
 import { readMultipart } from '../../lib/multipart.js';
 import { AppError } from '../../lib/errors.js';
 import * as service from './assignments.service.js';
@@ -69,6 +69,26 @@ export async function assignmentRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const { id } = request.params as { id: string };
       return reply.send(await service.getQuestionDownload(request.user!, id));
+    },
+  );
+
+  // Tutor: assignments they've given to a specific (enrolled) tutee.
+  app.get(
+    '/tutees/:tuteeId/assignments',
+    { preHandler: [requireAuth, requireTutor] },
+    async (request, reply) => {
+      const { tuteeId } = request.params as { tuteeId: string };
+      return reply.send(await service.listForTutorByTutee(request.user!.userId, tuteeId));
+    },
+  );
+
+  // Tutee: assignments given to them by a specific (enrolled) tutor.
+  app.get(
+    '/tutors/:tutorId/assignments',
+    { preHandler: [requireAuth, requireTutee] },
+    async (request, reply) => {
+      const { tutorId } = request.params as { tutorId: string };
+      return reply.send(await service.listForTuteeByTutor(request.user!.userId, tutorId));
     },
   );
 }

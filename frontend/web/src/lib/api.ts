@@ -49,6 +49,7 @@ async function upload<T>(path: string, token: string, form: FormData): Promise<T
 
 export type SubmissionStatus = 'assigned' | 'submitted' | 'marked';
 export type TuteeRef = { id: string; email: string };
+export type TutorRef = { id: string; email: string };
 
 export type TutorAssignment = {
   id: string;
@@ -70,6 +71,8 @@ export type TuteeAssignment = {
   submissionId: string | null;
   grade: string | null;
   feedback: string | null;
+  tutorId: string;
+  tutorEmail: string;
 };
 
 export type AssignmentTargetStatus = {
@@ -88,6 +91,18 @@ export type TutorAssignmentDetail = {
   dueAt: string | null;
   createdAt: string;
   targets: AssignmentTargetStatus[];
+};
+
+// One assignment as seen in a tutor's per-tutee view.
+export type TutorTuteeAssignment = {
+  id: string;
+  title: string;
+  dueAt: string | null;
+  createdAt: string;
+  status: SubmissionStatus;
+  submissionId: string | null;
+  submittedAt: string | null;
+  grade: string | null;
 };
 
 export type SignedFile = { url: string; filename: string };
@@ -139,11 +154,29 @@ export const api = {
   getTutees: (token: string) =>
     request<TuteeRef[]>('/tutees', { method: 'GET', headers: authHeaders(token) }),
 
+  // Tutor: assignments they've given to a specific tutee, with that tutee's status.
+  getAssignmentsForTutee: (token: string, tuteeId: string) =>
+    request<TutorTuteeAssignment[]>(`/tutees/${tuteeId}/assignments`, {
+      method: 'GET',
+      headers: authHeaders(token),
+    }),
+
   // Assignments list — the server returns the tutor or tutee shape by role.
   getTutorAssignments: (token: string) =>
     request<TutorAssignment[]>('/assignments', { method: 'GET', headers: authHeaders(token) }),
   getTuteeAssignments: (token: string) =>
     request<TuteeAssignment[]>('/assignments', { method: 'GET', headers: authHeaders(token) }),
+
+  // Tutee: the tutors they are enrolled with.
+  getTutors: (token: string) =>
+    request<TutorRef[]>('/tutors', { method: 'GET', headers: authHeaders(token) }),
+
+  // Tutee: assignments given to them by a specific tutor.
+  getAssignmentsFromTutor: (token: string, tutorId: string) =>
+    request<TuteeAssignment[]>(`/tutors/${tutorId}/assignments`, {
+      method: 'GET',
+      headers: authHeaders(token),
+    }),
 
   getAssignmentDetail: (token: string, id: string) =>
     request<TutorAssignmentDetail>(`/assignments/${id}`, {

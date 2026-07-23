@@ -8,6 +8,7 @@ import {
 } from '../../lib/api';
 import { Field, inputClass } from '../../components/Field';
 import { StatusBadge } from '../../components/StatusBadge';
+import { SubmissionMark } from './SubmissionMark';
 
 type View = { name: 'list' } | { name: 'create' } | { name: 'detail'; id: string };
 
@@ -18,7 +19,7 @@ export function TutorAssignments({ token }: { token: string }) {
   const [view, setView] = useState<View>({ name: 'list' });
 
   return (
-    <section className="mt-6 rounded-xl border border-slate-200 p-5 text-left">
+    <section className="rounded-xl border border-slate-200 bg-white p-5 text-left">
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold text-slate-900">Assignments</h2>
         {view.name === 'list' && (
@@ -283,37 +284,6 @@ function TargetRow({
   target: TutorAssignmentDetail['targets'][number];
   onMarked: () => void;
 }) {
-  const [grade, setGrade] = useState('');
-  const [feedback, setFeedback] = useState('');
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  async function download() {
-    if (!target.submissionId) return;
-    try {
-      openFile(await api.getSubmissionFile(token, target.submissionId));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Download failed');
-    }
-  }
-
-  async function save(e: SyntheticEvent) {
-    e.preventDefault();
-    if (!target.submissionId) return;
-    setError(null);
-    setLoading(true);
-    try {
-      await api.markSubmission(token, target.submissionId, grade, feedback || undefined);
-      setOpen(false);
-      onMarked();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save mark');
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
     <li className="rounded-lg border border-slate-200 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -327,47 +297,15 @@ function TargetRow({
       </div>
 
       {target.submissionId && (
-        <div className="mt-2 flex items-center gap-3">
-          <button onClick={download} className="text-xs font-medium text-slate-900 hover:underline">
-            Download submission
-          </button>
-          <button
-            onClick={() => setOpen((o) => !o)}
-            className="text-xs font-medium text-slate-900 hover:underline"
-          >
-            {target.status === 'marked' ? 'Update mark' : 'Mark'}
-          </button>
+        <div className="mt-2">
+          <SubmissionMark
+            token={token}
+            submissionId={target.submissionId}
+            status={target.status}
+            onMarked={onMarked}
+          />
         </div>
       )}
-
-      {open && target.submissionId && (
-        <form onSubmit={save} className="mt-3 space-y-2">
-          <input
-            className={inputClass}
-            value={grade}
-            onChange={(e) => setGrade(e.target.value)}
-            placeholder="Grade (e.g. A-, 82%)"
-            required
-          />
-          <textarea
-            className={inputClass}
-            value={feedback}
-            onChange={(e) => setFeedback(e.target.value)}
-            rows={2}
-            placeholder="Feedback (optional)"
-          />
-          {error && <p className="text-xs text-red-600">{error}</p>}
-          <button
-            type="submit"
-            disabled={loading}
-            className="bg-slate-900 text-white rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-slate-800 disabled:opacity-60 transition"
-          >
-            {loading ? 'Saving…' : 'Save mark'}
-          </button>
-        </form>
-      )}
-
-      {!open && error && <p className="mt-2 text-xs text-red-600">{error}</p>}
     </li>
   );
 }

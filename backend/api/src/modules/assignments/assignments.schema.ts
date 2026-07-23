@@ -20,7 +20,8 @@ export type TutorAssignmentSummary = {
   markedCount: number;
 };
 
-// One row per assignment in a tutee's list, with their own status.
+// One row per assignment in a tutee's list, with their own status and a label
+// for the tutor who assigned it.
 export type TuteeAssignmentSummary = {
   id: string;
   title: string;
@@ -31,6 +32,8 @@ export type TuteeAssignmentSummary = {
   submissionId: string | null;
   grade: string | null;
   feedback: string | null;
+  tutorId: string;
+  tutorEmail: string;
 };
 
 // Tutor's per-tutee view of who has done what.
@@ -50,4 +53,16 @@ export type TutorAssignmentDetail = {
   dueAt: Date | null;
   createdAt: Date;
   targets: AssignmentTargetStatus[];
+};
+
+// One assignment as seen in a tutor's per-tutee view.
+export type TutorTuteeAssignment = {
+  id: string;
+  title: string;
+  dueAt: Date | null;
+  createdAt: Date;
+  status: SubmissionStatus;
+  submissionId: string | null;
+  submittedAt: Date | null;
+  grade: string | null;
 };

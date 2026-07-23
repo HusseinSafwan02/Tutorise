@@ -12,6 +12,7 @@ import type {
   TutorAssignmentSummary,
   TuteeAssignmentSummary,
   TutorAssignmentDetail,
+  TutorTuteeAssignment,
 } from './assignments.schema.js';
 
 function statusOf(submissionId: string | null, markedAt: Date | null): SubmissionStatus {
@@ -97,30 +98,37 @@ export async function listForTutor(tutorId: string): Promise<TutorAssignmentSumm
   return rows;
 }
 
-/** Assignments targeted at a tutee, newest first, with their own submission status. */
-export async function listForTutee(tuteeId: string): Promise<TuteeAssignmentSummary[]> {
-  const rows = await db
-    .select({
-      id: assignments.id,
-      title: assignments.title,
-      instructions: assignments.instructions,
-      dueAt: assignments.dueAt,
-      createdAt: assignments.createdAt,
-      submissionId: submissions.id,
-      markedAt: submissions.markedAt,
-      grade: submissions.grade,
-      feedback: submissions.feedback,
-    })
-    .from(assignmentTargets)
-    .innerJoin(assignments, eq(assignments.id, assignmentTargets.assignmentId))
-    .leftJoin(
-      submissions,
-      and(eq(submissions.assignmentId, assignments.id), eq(submissions.tuteeId, tuteeId)),
-    )
-    .where(eq(assignmentTargets.tuteeId, tuteeId))
-    .orderBy(desc(assignments.createdAt));
+// Shared column set + mapping for the tutee-facing assignment list.
+const tuteeAssignmentColumns = {
+  id: assignments.id,
+  title: assignments.title,
+  instructions: assignments.instructions,
+  dueAt: assignments.dueAt,
+  createdAt: assignments.createdAt,
+  tutorId: assignments.tutorId,
+  tutorEmail: users.email,
+  submissionId: submissions.id,
+  markedAt: submissions.markedAt,
+  grade: submissions.grade,
+  feedback: submissions.feedback,
+};
 
-  return rows.map((r) => ({
+type TuteeAssignmentRow = {
+  id: string;
+  title: string;
+  instructions: string | null;
+  dueAt: Date | null;
+  createdAt: Date;
+  tutorId: string;
+  tutorEmail: string;
+  submissionId: string | null;
+  markedAt: Date | null;
+  grade: string | null;
+  feedback: string | null;
+};
+
+function toTuteeSummary(r: TuteeAssignmentRow): TuteeAssignmentSummary {
+  return {
     id: r.id,
     title: r.title,
     instructions: r.instructions,
@@ -131,7 +139,58 @@ export async function listForTutee(tuteeId: string): Promise<TuteeAssignmentSumm
     // Only surface marks once the tutor has marked it.
     grade: r.markedAt ? r.grade : null,
     feedback: r.markedAt ? r.feedback : null,
-  }));
+    tutorId: r.tutorId,
+    tutorEmail: r.tutorEmail,
+  };
+}
+
+/** Assignments targeted at a tutee, newest first, labelled with the assigning tutor. */
+export async function listForTutee(tuteeId: string): Promise<TuteeAssignmentSummary[]> {
+  const rows = await db
+    .select(tuteeAssignmentColumns)
+    .from(assignmentTargets)
+    .innerJoin(assignments, eq(assignments.id, assignmentTargets.assignmentId))
+    .innerJoin(users, eq(users.id, assignments.tutorId))
+    .leftJoin(
+      submissions,
+      and(eq(submissions.assignmentId, assignments.id), eq(submissions.tuteeId, tuteeId)),
+    )
+    .where(eq(assignmentTargets.tuteeId, tuteeId))
+    .orderBy(desc(assignments.createdAt));
+
+  return rows.map(toTuteeSummary);
+}
+
+/**
+ * A tutee's assignments from one specific tutor. The tutee must be enrolled
+ * with that tutor.
+ */
+export async function listForTuteeByTutor(
+  tuteeId: string,
+  tutorId: string,
+): Promise<TuteeAssignmentSummary[]> {
+  const [enrolled] = await db
+    .select({ id: enrollments.id })
+    .from(enrollments)
+    .where(and(eq(enrollments.tuteeId, tuteeId), eq(enrollments.tutorId, tutorId)));
+  if (!enrolled) throw new AppError(404, 'Tutor not found');
+
+  const rows = await db
+    .select(tuteeAssignmentColumns)
+    .from(assignmentTargets)
+    .innerJoin(
+      assignments,
+      and(eq(assignments.id, assignmentTargets.assignmentId), eq(assignments.tutorId, tutorId)),
+    )
+    .innerJoin(users, eq(users.id, assignments.tutorId))
+    .leftJoin(
+      submissions,
+      and(eq(submissions.assignmentId, assignments.id), eq(submissions.tuteeId, tuteeId)),
+    )
+    .where(eq(assignmentTargets.tuteeId, tuteeId))
+    .orderBy(desc(assignments.createdAt));
+
+  return rows.map(toTuteeSummary);
 }
 
 /** Tutor's detail view of one of their assignments: per-tutee status. */
@@ -181,6 +240,55 @@ export async function getForTutor(
       grade: t.markedAt ? t.grade : null,
     })),
   };
+}
+
+/**
+ * A tutor's view of everything they've assigned to one of their tutees, with
+ * that tutee's status per assignment. The tutee must be enrolled with the tutor.
+ */
+export async function listForTutorByTutee(
+  tutorId: string,
+  tuteeId: string,
+): Promise<TutorTuteeAssignment[]> {
+  const [enrolled] = await db
+    .select({ id: enrollments.id })
+    .from(enrollments)
+    .where(and(eq(enrollments.tutorId, tutorId), eq(enrollments.tuteeId, tuteeId)));
+  if (!enrolled) throw new AppError(404, 'Tutee not found');
+
+  const rows = await db
+    .select({
+      id: assignments.id,
+      title: assignments.title,
+      dueAt: assignments.dueAt,
+      createdAt: assignments.createdAt,
+      submissionId: submissions.id,
+      submittedAt: submissions.submittedAt,
+      markedAt: submissions.markedAt,
+      grade: submissions.grade,
+    })
+    .from(assignments)
+    .innerJoin(
+      assignmentTargets,
+      and(eq(assignmentTargets.assignmentId, assignments.id), eq(assignmentTargets.tuteeId, tuteeId)),
+    )
+    .leftJoin(
+      submissions,
+      and(eq(submissions.assignmentId, assignments.id), eq(submissions.tuteeId, tuteeId)),
+    )
+    .where(eq(assignments.tutorId, tutorId))
+    .orderBy(desc(assignments.createdAt));
+
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    dueAt: r.dueAt,
+    createdAt: r.createdAt,
+    status: statusOf(r.submissionId, r.markedAt),
+    submissionId: r.submissionId,
+    submittedAt: r.submittedAt,
+    grade: r.markedAt ? r.grade : null,
+  }));
 }
 
 /**

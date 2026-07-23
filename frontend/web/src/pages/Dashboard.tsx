@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, type InviteRole, type Member, type Role } from '../lib/api';
 import { ToggleButton } from '../components/ToggleButton';
-import { TutorAssignments } from '../features/assignments/TutorAssignments';
-import { TuteeAssignments } from '../features/assignments/TuteeAssignments';
+import { TutorWorkspace } from '../features/assignments/TutorWorkspace';
+import { TuteeWorkspace } from '../features/assignments/TuteeWorkspace';
 
 export function Dashboard({
   token,
@@ -43,12 +43,12 @@ export function Dashboard({
 
         {role === 'tutor' && (
           <>
-            <TutorAssignments token={token} />
+            <TutorWorkspace token={token} />
             <InvitePanel token={token} roles={['tutee']} />
           </>
         )}
 
-        {role === 'tutee' && <TuteeAssignments token={token} />}
+        {role === 'tutee' && <TuteeWorkspace token={token} />}
       </main>
     </div>
   );
