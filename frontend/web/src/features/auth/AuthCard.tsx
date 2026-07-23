@@ -1,5 +1,5 @@
-import { useEffect, useState, type SyntheticEvent } from 'react';
-import { api, type Tenant } from '../../lib/api';
+import { useState, type SyntheticEvent } from 'react';
+import { api } from '../../lib/api';
 import { Field, inputClass } from '../../components/Field';
 import { ToggleButton } from '../../components/ToggleButton';
 
@@ -13,18 +13,10 @@ export function AuthCard({ onLogin }: { onLogin: (token: string) => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [tenantName, setTenantName] = useState('');
-  const [tenantId, setTenantId] = useState('');
-  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [inviteCode, setInviteCode] = useState('');
 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
-  // Load tenants for the "join" dropdown.
-  useEffect(() => {
-    if (mode === 'signup' && kind === 'join' && tenants.length === 0) {
-      api.listTenants().then(setTenants).catch(() => setTenants([]));
-    }
-  }, [mode, kind, tenants.length]);
 
   async function handleSubmit(e: SyntheticEvent) {
     e.preventDefault();
@@ -38,8 +30,8 @@ export function AuthCard({ onLogin }: { onLogin: (token: string) => void }) {
         if (kind === 'create') {
           await api.signupCreate(tenantName, email, password);
         } else {
-          if (!tenantId) throw new Error('Please choose an organization');
-          await api.signupJoin(tenantId, email, password);
+          if (!inviteCode.trim()) throw new Error('Please enter an invite code');
+          await api.signupJoin(inviteCode.trim(), email, password);
         }
         // Sign up succeeds, then log the user in for a token.
         const { token } = await api.login(email, password);
@@ -95,22 +87,14 @@ export function AuthCard({ onLogin }: { onLogin: (token: string) => void }) {
           )}
 
           {mode === 'signup' && kind === 'join' && (
-            <Field label="Organization">
-              <select
+            <Field label="Invite code">
+              <input
                 className={inputClass}
-                value={tenantId}
-                onChange={(e) => setTenantId(e.target.value)}
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                placeholder="Paste your invite code"
                 required
-              >
-                <option value="" disabled>
-                  Select an organization…
-                </option>
-                {tenants.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              />
             </Field>
           )}
 
