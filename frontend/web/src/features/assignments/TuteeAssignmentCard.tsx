@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { api, openFile, type TuteeAssignment } from '../../lib/api';
 import { StatusBadge } from '../../components/StatusBadge';
+import { LazyReviewModal } from '../annotations/LazyReviewModal';
 
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '—');
 
@@ -23,6 +24,7 @@ export function TuteeAssignmentCard({
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   async function downloadQuestion() {
     try {
@@ -100,10 +102,26 @@ export function TuteeAssignmentCard({
           {assignment.feedback && (
             <p className="mt-1 text-sm text-green-700">{assignment.feedback}</p>
           )}
+          {assignment.submissionId && (
+            <button
+              onClick={() => setReviewOpen(true)}
+              className="mt-2 text-sm font-medium text-green-800 hover:underline"
+            >
+              View marked worksheet
+            </button>
+          )}
         </div>
       )}
 
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+
+      {reviewOpen && assignment.submissionId && (
+        <LazyReviewModal
+          token={token}
+          submissionId={assignment.submissionId}
+          onClose={() => setReviewOpen(false)}
+        />
+      )}
     </li>
   );
 }

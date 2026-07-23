@@ -26,6 +26,16 @@ export async function submissionRoutes(app: FastifyInstance) {
     },
   );
 
+  // Review payload for the annotation modal (PDF url + annotations + marks).
+  app.get(
+    '/submissions/:id/review',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      return reply.send(await service.getReview(request.user!, id));
+    },
+  );
+
   // Tutor: record a grade + feedback for a submission.
   app.post(
     '/submissions/:id/mark',

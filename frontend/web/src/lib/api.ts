@@ -107,6 +107,25 @@ export type TutorTuteeAssignment = {
 
 export type SignedFile = { url: string; filename: string };
 
+// --- Annotations (normalized 0..1 coords, 0-based page index) ---
+export type AnnotationColor = 'red' | 'green' | 'blue' | 'yellow';
+export type Point = { x: number; y: number };
+export type Annotation =
+  | { id: string; type: 'pen'; page: number; color: AnnotationColor; points: Point[] }
+  | { id: string; type: 'highlight'; page: number; color: AnnotationColor; x: number; y: number; w: number; h: number }
+  | { id: string; type: 'comment'; page: number; color: AnnotationColor; x: number; y: number; text: string };
+export type AnnotationDoc = { version: 1; items: Annotation[] };
+
+export type ReviewPayload = {
+  fileUrl: string;
+  fileName: string;
+  annotations: AnnotationDoc;
+  grade: string | null;
+  feedback: string | null;
+  status: 'submitted' | 'marked';
+  canAnnotate: boolean;
+};
+
 export const api = {
   // Organisation signup: creates the org and its admin owner.
   signupOrganisation: (orgName: string, email: string, password: string) =>
@@ -196,6 +215,13 @@ export const api = {
       headers: authHeaders(token),
     }),
 
+  // Everything the review modal needs (signed PDF url + annotations + marks).
+  getReview: (token: string, submissionId: string) =>
+    request<ReviewPayload>(`/submissions/${submissionId}/review`, {
+      method: 'GET',
+      headers: authHeaders(token),
+    }),
+
   createAssignment: (
     token: string,
     input: { title: string; instructions?: string; dueAt?: string; tuteeIds: string[] },
@@ -220,13 +246,23 @@ export const api = {
     );
   },
 
-  markSubmission: (token: string, submissionId: string, grade: string, feedback?: string) =>
+  markSubmission: (
+    token: string,
+    submissionId: string,
+    grade: string,
+    feedback?: string,
+    annotations?: AnnotationDoc,
+  ) =>
     request<{ id: string; grade: string; feedback: string | null; markedAt: string }>(
       `/submissions/${submissionId}/mark`,
       {
         method: 'POST',
         headers: authHeaders(token),
-        body: JSON.stringify({ grade, ...(feedback ? { feedback } : {}) }),
+        body: JSON.stringify({
+          grade,
+          ...(feedback ? { feedback } : {}),
+          ...(annotations ? { annotations } : {}),
+        }),
       },
     ),
 };

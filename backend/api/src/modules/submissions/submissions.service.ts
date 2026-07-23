@@ -6,7 +6,13 @@ import { AppError } from '../../lib/errors.js';
 import { assertPdf, uploadPdf, getSignedUrl, deleteObject } from '../../lib/storage.js';
 import type { UploadedFile } from '../../lib/multipart.js';
 import type { AuthUser } from '../../plugins/auth.js';
-import type { MarkInput, SubmissionView } from './submissions.schema.js';
+import type {
+  MarkInput,
+  SubmissionView,
+  ReviewPayload,
+  AnnotationDoc,
+} from './submissions.schema.js';
+import { EMPTY_ANNOTATIONS } from './submissions.schema.js';
 
 function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && 'code' in err && (err as { code?: string }).code === '23505';
@@ -85,7 +91,7 @@ export async function getSubmissionDownload(
   return { url: await getSignedUrl(row.fileKey), filename: row.fileName };
 }
 
-/** The tutor who owns the assignment records a grade and feedback. */
+/** The tutor who owns the assignment records a grade, feedback, and annotations. */
 export async function markSubmission(
   tutor: AuthUser,
   submissionId: string,
@@ -104,14 +110,26 @@ export async function markSubmission(
     throw new AppError(403, 'You can only mark submissions for your own assignments');
   }
 
+  const patch: {
+    grade: string;
+    feedback: string | null;
+    markedAt: Date;
+    markedBy: string;
+    annotations?: AnnotationDoc;
+  } = {
+    grade,
+    feedback: input.feedback?.trim() || null,
+    markedAt: new Date(),
+    markedBy: tutor.userId,
+  };
+  // Only overwrite annotations when the client sends them.
+  if (input.annotations !== undefined && input.annotations !== null) {
+    patch.annotations = input.annotations;
+  }
+
   const [updated] = await db
     .update(submissions)
-    .set({
-      grade,
-      feedback: input.feedback?.trim() || null,
-      markedAt: new Date(),
-      markedBy: tutor.userId,
-    })
+    .set(patch)
     .where(eq(submissions.id, submissionId))
     .returning();
   if (!updated) throw new Error('Failed to save mark');
@@ -123,6 +141,50 @@ export async function markSubmission(
     grade: updated.grade,
     feedback: updated.feedback,
     markedAt: updated.markedAt,
+  };
+}
+
+/**
+ * Everything needed to open a submission in the review modal: a signed PDF
+ * URL plus the annotation overlay and grade/feedback. Allowed for the owning
+ * tutor (who may annotate) or the owning tutee (read-only; marks and
+ * annotations are shown only once the submission has been marked).
+ */
+export async function getReview(user: AuthUser, submissionId: string): Promise<ReviewPayload> {
+  const [row] = await db
+    .select({
+      fileKey: submissions.fileKey,
+      fileName: submissions.fileName,
+      tuteeId: submissions.tuteeId,
+      grade: submissions.grade,
+      feedback: submissions.feedback,
+      markedAt: submissions.markedAt,
+      annotations: submissions.annotations,
+      tutorId: assignments.tutorId,
+    })
+    .from(submissions)
+    .innerJoin(assignments, eq(assignments.id, submissions.assignmentId))
+    .where(eq(submissions.id, submissionId));
+  if (!row) throw new AppError(404, 'Submission not found');
+
+  const isTutor = row.tutorId === user.userId;
+  const isTutee = row.tuteeId === user.userId;
+  if (!isTutor && !isTutee) {
+    throw new AppError(403, 'You do not have access to this submission');
+  }
+
+  const marked = !!row.markedAt;
+  const stored = (row.annotations as AnnotationDoc | null) ?? EMPTY_ANNOTATIONS;
+  const visible = isTutor || marked; // hide the tutor's marking from the tutee until marked
+
+  return {
+    fileUrl: await getSignedUrl(row.fileKey),
+    fileName: row.fileName,
+    annotations: visible ? stored : EMPTY_ANNOTATIONS,
+    grade: visible ? row.grade : null,
+    feedback: visible ? row.feedback : null,
+    status: marked ? 'marked' : 'submitted',
+    canAnnotate: isTutor,
   };
 }
 
