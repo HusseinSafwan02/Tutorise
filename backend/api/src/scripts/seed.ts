@@ -10,6 +10,7 @@ import {
   assignments,
   assignmentTargets,
   submissions,
+  lessonNotes,
 } from '../db/schema.js';
 import { uploadPdf, deleteObject } from '../lib/storage.js';
 
@@ -104,11 +105,12 @@ async function mark(submissionId: string, tutor: UserRow, grade: string, feedbac
 async function reset(): Promise<number> {
   const qKeys = await db.select({ k: assignments.questionFileKey }).from(assignments);
   const sKeys = await db.select({ k: submissions.fileKey }).from(submissions);
-  const keys = [...qKeys, ...sKeys].map((r) => r.k);
+  const nKeys = await db.select({ k: lessonNotes.fileKey }).from(lessonNotes);
+  const keys = [...qKeys, ...sKeys, ...nKeys].map((r) => r.k);
   await Promise.all(keys.map((k) => deleteObject(k)));
 
   await db.execute(
-    sql`TRUNCATE submissions, assignment_targets, assignments, enrollments, invites, users, tenants RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE lesson_notes, lesson_participants, lessons, submissions, assignment_targets, assignments, enrollments, invites, users, tenants RESTART IDENTITY CASCADE`,
   );
   return keys.length;
 }

@@ -2,16 +2,20 @@ import { useState } from 'react';
 import { ToggleButton } from '../../components/ToggleButton';
 import { TuteeAssignments } from './TuteeAssignments';
 import { TutorRoster } from '../tutors/TutorRoster';
+import { LessonCalendar } from '../lessons/LessonCalendar';
 
-type Tab = 'assignments' | 'tutors';
+type Tab = 'calendar' | 'assignments' | 'tutors';
 
 /** The tutee's workspace: all assignments, or browse by tutor. */
 export function TuteeWorkspace({ token }: { token: string }) {
-  const [tab, setTab] = useState<Tab>('assignments');
+  const [tab, setTab] = useState<Tab>('calendar');
 
   return (
     <div>
-      <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
+      <div className="grid grid-cols-3 gap-2 p-1 bg-slate-100 rounded-lg">
+        <ToggleButton active={tab === 'calendar'} onClick={() => setTab('calendar')}>
+          Calendar
+        </ToggleButton>
         <ToggleButton active={tab === 'assignments'} onClick={() => setTab('assignments')}>
           Assignments
         </ToggleButton>
@@ -21,7 +25,9 @@ export function TuteeWorkspace({ token }: { token: string }) {
       </div>
 
       <div className="mt-4">
-        {tab === 'assignments' ? (
+        {tab === 'calendar' ? (
+          <LessonCalendar token={token} role="tutee" />
+        ) : tab === 'assignments' ? (
           <TuteeAssignments token={token} />
         ) : (
           <section className="rounded-xl border border-slate-200 bg-white p-5 text-left">

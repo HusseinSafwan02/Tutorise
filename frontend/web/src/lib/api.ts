@@ -34,9 +34,14 @@ function authHeaders(token: string) {
 }
 
 /** POST a multipart/form-data body (file uploads). No content-type header — the browser sets the boundary. */
-async function upload<T>(path: string, token: string, form: FormData): Promise<T> {
+async function upload<T>(
+  path: string,
+  token: string,
+  form: FormData,
+  method = 'POST',
+): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
-    method: 'POST',
+    method,
     headers: { authorization: `Bearer ${token}` },
     body: form,
   });
@@ -124,6 +129,67 @@ export type ReviewPayload = {
   feedback: string | null;
   status: 'submitted' | 'marked';
   canAnnotate: boolean;
+};
+
+// --- Lessons ---------------------------------------------------------------
+
+export type LessonStatus = 'scheduled' | 'completed';
+export type LessonParticipant = { id: string; email: string };
+export type LessonNote = {
+  id: string;
+  title: string | null;
+  fileName: string;
+  createdAt: string;
+  updatedAt: string;
+};
+export type EligibleLessonAssignment = {
+  id: string;
+  title: string;
+  dueAt: string | null;
+  createdAt: string;
+};
+export type LessonAssignmentParticipant = {
+  tuteeId: string;
+  email: string;
+  status: SubmissionStatus;
+  submissionId: string | null;
+  grade: string | null;
+};
+export type LessonAssignment = {
+  id: string;
+  title: string;
+  instructions: string | null;
+  dueAt: string | null;
+  participants: LessonAssignmentParticipant[];
+};
+
+export type LessonCalendarEvent = {
+  id: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  status: LessonStatus;
+  tutor: LessonParticipant;
+  participants: LessonParticipant[];
+};
+
+export type LessonDetail = LessonCalendarEvent & {
+  description: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  canEdit: boolean;
+  notes: LessonNote[];
+  assignment: LessonAssignment | null;
+};
+
+export type LessonInput = {
+  title: string;
+  description?: string;
+  startsAt: string;
+  endsAt: string;
+  tuteeIds: string[];
+  assignmentId?: string | null;
 };
 
 export const api = {
@@ -265,6 +331,109 @@ export const api = {
         }),
       },
     ),
+
+  getLessons: (token: string, from: string, to: string) =>
+    request<LessonCalendarEvent[]>(
+      `/lessons?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+      { method: 'GET', headers: authHeaders(token) },
+    ),
+
+  getLesson: (token: string, id: string) =>
+    request<LessonDetail>(`/lessons/${id}`, {
+      method: 'GET',
+      headers: authHeaders(token),
+    }),
+
+  getEligibleLessonAssignments: (token: string, tuteeIds: string[]) =>
+    request<EligibleLessonAssignment[]>('/lessons/eligible-assignments', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({ tuteeIds }),
+    }),
+
+  createLesson: (token: string, input: LessonInput) =>
+    request<LessonDetail>('/lessons', {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify(input),
+    }),
+
+  updateLesson: (token: string, id: string, input: LessonInput) =>
+    request<LessonDetail>(`/lessons/${id}`, {
+      method: 'PATCH',
+      headers: authHeaders(token),
+      body: JSON.stringify(input),
+    }),
+
+  cancelLesson: (token: string, id: string) =>
+    request<{ id: string; status: 'cancelled' }>(`/lessons/${id}/cancel`, {
+      method: 'POST',
+      headers: authHeaders(token),
+      body: JSON.stringify({}),
+    }),
+
+  completeLesson: (token: string, id: string) =>
+    request<{ id: string; status: 'completed'; completedAt: string }>(
+      `/lessons/${id}/complete`,
+      {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({}),
+      },
+    ),
+
+  addLessonNote: (
+    token: string,
+    lessonId: string,
+    title: string | undefined,
+    file: File,
+  ) => {
+    const form = new FormData();
+    if (title) form.append('title', title);
+    form.append('file', file);
+    return upload<LessonNote>(`/lessons/${lessonId}/notes`, token, form);
+  },
+
+  renameLessonNote: (
+    token: string,
+    lessonId: string,
+    noteId: string,
+    title: string | null,
+  ) =>
+    request<LessonNote>(`/lessons/${lessonId}/notes/${noteId}`, {
+      method: 'PATCH',
+      headers: authHeaders(token),
+      body: JSON.stringify({ title }),
+    }),
+
+  replaceLessonNote: (
+    token: string,
+    lessonId: string,
+    noteId: string,
+    file: File,
+  ) => {
+    const form = new FormData();
+    form.append('file', file);
+    return upload<LessonNote>(
+      `/lessons/${lessonId}/notes/${noteId}/file`,
+      token,
+      form,
+      'PUT',
+    );
+  },
+
+  deleteLessonNote: (token: string, lessonId: string, noteId: string) =>
+    request<{ id: string }>(`/lessons/${lessonId}/notes/${noteId}`, {
+      method: 'DELETE',
+      headers: authHeaders(token),
+      body: JSON.stringify({}),
+    }),
+
+  getLessonNoteFile: (token: string, lessonId: string, noteId: string) =>
+    request<SignedFile>(`/lessons/${lessonId}/notes/${noteId}/file`, {
+      method: 'GET',
+      headers: authHeaders(token),
+    }),
 };
 
 /** Open a signed file URL in a new tab (browser downloads/opens the PDF). */

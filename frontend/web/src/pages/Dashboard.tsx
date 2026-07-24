@@ -16,7 +16,7 @@ export function Dashboard({
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
-        <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
           <span className="font-semibold text-slate-900">Tutorise</span>
           <div className="flex items-center gap-3">
             <span className="text-sm text-slate-500">
@@ -33,7 +33,7 @@ export function Dashboard({
         </div>
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 py-6">
+      <main className="max-w-6xl mx-auto px-4 py-6">
         {role === 'admin' && (
           <>
             <MembersList token={token} />

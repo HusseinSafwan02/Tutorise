@@ -10,6 +10,8 @@ import { memberRoutes } from './modules/members/members.routes.js';
 import { assignmentRoutes } from './modules/assignments/assignments.routes.js';
 import { submissionRoutes } from './modules/submissions/submissions.routes.js';
 import { enrollmentRoutes } from './modules/enrollments/enrollments.routes.js';
+import { lessonRoutes } from './modules/lessons/lessons.routes.js';
+import { lessonNoteRoutes } from './modules/lessons/lesson-notes.routes.js';
 
 /** Build and configure the Fastify instance without starting it (used by index.ts and tests). */
 export function buildApp() {
@@ -43,6 +45,8 @@ export function buildApp() {
   app.register(assignmentRoutes);
   app.register(submissionRoutes);
   app.register(enrollmentRoutes);
+  app.register(lessonRoutes);
+  app.register(lessonNoteRoutes);
 
   app.get('/', (_request, reply) => {
     reply.send({ hello: 'world' });
