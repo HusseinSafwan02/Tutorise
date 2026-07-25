@@ -4,6 +4,8 @@ import {
   text,
   timestamp,
   jsonb,
+  boolean,
+  integer,
   pgEnum,
   unique,
   index,
@@ -26,6 +28,10 @@ export const lessonStatus = pgEnum('lesson_status', [
   'completed',
   'cancelled',
 ]);
+
+// A quiz is invisible to tutees while 'draft'. Once 'published' it appears for
+// its assigned tutees; its questions freeze as soon as the first attempt exists.
+export const quizStatus = pgEnum('quiz_status', ['draft', 'published']);
 
 // Every login account. `tenant_id` is null for independent tutors/tutees.
 export const users = pgTable('users', {
@@ -175,4 +181,123 @@ export const lessonNotes = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('lesson_notes_lesson_idx').on(t.lessonId)],
+);
+
+// A quiz owned by one tutor. `time_limit_seconds` is null when the quiz is
+// untimed. `max_attempts` bounds how many times each assigned tutee may submit.
+export const quizzes = pgTable(
+  'quizzes',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tutorId: uuid('tutor_id').notNull().references(() => users.id),
+    tenantId: uuid('tenant_id').references(() => tenants.id),
+    title: text('title').notNull(),
+    instructions: text('instructions'),
+    status: quizStatus('status').default('draft').notNull(),
+    maxAttempts: integer('max_attempts').default(1).notNull(),
+    timeLimitSeconds: integer('time_limit_seconds'),
+    dueAt: timestamp('due_at', { withTimezone: true }),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('quizzes_tutor_idx').on(t.tutorId),
+    check('quizzes_max_attempts_range', sql`${t.maxAttempts} between 1 and 10`),
+    check(
+      'quizzes_time_limit_positive',
+      sql`${t.timeLimitSeconds} is null or ${t.timeLimitSeconds} > 0`,
+    ),
+  ],
+);
+
+// Which enrolled tutees a quiz is assigned to (the tutor picks specific tutees).
+export const quizTargets = pgTable(
+  'quiz_targets',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    quizId: uuid('quiz_id').notNull().references(() => quizzes.id),
+    tuteeId: uuid('tutee_id').notNull().references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    unique('quiz_targets_unique').on(t.quizId, t.tuteeId),
+    index('quiz_targets_tutee_idx').on(t.tuteeId),
+  ],
+);
+
+// One question within a quiz. `points` is the weight awarded for a correct
+// answer. Ordering is by `position`. The service enforces 2–6 options.
+export const quizQuestions = pgTable(
+  'quiz_questions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    quizId: uuid('quiz_id').notNull().references(() => quizzes.id),
+    prompt: text('prompt').notNull(),
+    explanation: text('explanation'),
+    points: integer('points').default(1).notNull(),
+    position: integer('position').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index('quiz_questions_quiz_idx').on(t.quizId),
+    check('quiz_questions_points_positive', sql`${t.points} > 0`),
+  ],
+);
+
+// A selectable answer for a question. Exactly one option per question carries
+// `is_correct = true` (single-correct MCQ), enforced by the service layer.
+export const quizOptions = pgTable(
+  'quiz_options',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    questionId: uuid('question_id').notNull().references(() => quizQuestions.id),
+    text: text('text').notNull(),
+    isCorrect: boolean('is_correct').default(false).notNull(),
+    position: integer('position').notNull(),
+  },
+  (t) => [index('quiz_options_question_idx').on(t.questionId)],
+);
+
+// One tutee's run at a quiz. Created (in progress) when the tutee starts and
+// finalised on submit, when the score and elapsed time are recorded. The
+// snapshotted time limit keeps the "exceeded" judgement stable across edits.
+export const quizAttempts = pgTable(
+  'quiz_attempts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    quizId: uuid('quiz_id').notNull().references(() => quizzes.id),
+    tuteeId: uuid('tutee_id').notNull().references(() => users.id),
+    attemptNumber: integer('attempt_number').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    score: integer('score'),
+    maxPoints: integer('max_points'),
+    totalQuestions: integer('total_questions'),
+    timeLimitSeconds: integer('time_limit_seconds'),
+    timeTakenSeconds: integer('time_taken_seconds'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    unique('quiz_attempts_unique').on(t.quizId, t.tuteeId, t.attemptNumber),
+    index('quiz_attempts_quiz_tutee_idx').on(t.quizId, t.tuteeId),
+  ],
+);
+
+// A tutee's chosen option for one question within an attempt. `selected_option_id`
+// is null when the question was left unanswered. `is_correct` is graded on submit.
+export const quizAttemptAnswers = pgTable(
+  'quiz_attempt_answers',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    attemptId: uuid('attempt_id').notNull().references(() => quizAttempts.id),
+    questionId: uuid('question_id').notNull().references(() => quizQuestions.id),
+    selectedOptionId: uuid('selected_option_id').references(() => quizOptions.id),
+    isCorrect: boolean('is_correct').default(false).notNull(),
+  },
+  (t) => [
+    unique('quiz_attempt_answers_unique').on(t.attemptId, t.questionId),
+    index('quiz_attempt_answers_attempt_idx').on(t.attemptId),
+  ],
 );

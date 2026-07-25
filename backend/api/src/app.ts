@@ -12,6 +12,8 @@ import { submissionRoutes } from './modules/submissions/submissions.routes.js';
 import { enrollmentRoutes } from './modules/enrollments/enrollments.routes.js';
 import { lessonRoutes } from './modules/lessons/lessons.routes.js';
 import { lessonNoteRoutes } from './modules/lessons/lesson-notes.routes.js';
+import { quizRoutes } from './modules/quizzes/quizzes.routes.js';
+import { quizAttemptRoutes } from './modules/quizzes/quiz-attempts.routes.js';
 
 /** Build and configure the Fastify instance without starting it (used by index.ts and tests). */
 export function buildApp() {
@@ -19,6 +21,8 @@ export function buildApp() {
 
   app.register(cors, {
     origin: env.CORS_ORIGIN || true,
+    // @fastify/cors defaults to GET,HEAD,POST only; the API also uses these.
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
   });
 
   // Worksheet uploads. One file per request, capped at the PDF size limit.
@@ -47,6 +51,8 @@ export function buildApp() {
   app.register(enrollmentRoutes);
   app.register(lessonRoutes);
   app.register(lessonNoteRoutes);
+  app.register(quizRoutes);
+  app.register(quizAttemptRoutes);
 
   app.get('/', (_request, reply) => {
     reply.send({ hello: 'world' });

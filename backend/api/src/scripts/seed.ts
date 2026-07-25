@@ -110,7 +110,7 @@ async function reset(): Promise<number> {
   await Promise.all(keys.map((k) => deleteObject(k)));
 
   await db.execute(
-    sql`TRUNCATE lesson_notes, lesson_participants, lessons, submissions, assignment_targets, assignments, enrollments, invites, users, tenants RESTART IDENTITY CASCADE`,
+    sql`TRUNCATE quiz_attempt_answers, quiz_attempts, quiz_options, quiz_questions, quiz_targets, quizzes, lesson_notes, lesson_participants, lessons, submissions, assignment_targets, assignments, enrollments, invites, users, tenants RESTART IDENTITY CASCADE`,
   );
   return keys.length;
 }
